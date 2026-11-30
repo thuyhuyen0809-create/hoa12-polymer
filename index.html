@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Giải Mã Bức Tranh - Chương Polymer (Hóa 12)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Quicksand', sans-serif;
+            background-color: #14532d; /* Nền xanh lá thông đậm giống khung ảnh */
+            background-image: radial-gradient(#166534 1.5px, transparent 1.5px);
+            background-size: 24px 24px;
+        }
+
+        /* Tùy chỉnh thanh cuộn cho bảng câu hỏi */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #94a3b8;
+            border-radius: 10px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #64748b;
+        }
+
+        /* Hiệu ứng ô pixel trên bảng vẽ */
+        .pixel-cell {
+            transition: background-color 0.4s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.25s ease;
+            user-select: none;
+        }
+        .pixel-painted {
+            animation: cellPop 0.45s ease-out;
+        }
+        @keyframes cellPop {
+            0% { transform: scale(0.75); }
+            60% { transform: scale(1.12); }
+            100% { transform: scale(1); }
+        }
+        .pixel-cell:hover {
+            filter: brightness(0.95);
+            z-index: 10;
+            box-shadow: inset 0 0 0 1.5px rgba(0, 0, 0, 0.4);
+        }
+
+        /* Hiệu ứng rung nhẹ khi chọn sai */
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+        .animate-shake {
+            animation: shake 0.3s ease-in-out;
+        }
+
+        /* Hiệu ứng nhảy nhẹ khi hoàn thành */
+        @keyframes popIn {
+            0% { transform: scale(0.9); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-2 sm:p-4 lg:p-6 flex flex-col items-center justify-center text-slate-800">
+
+    <!-- Thông báo nổi (Thay thế alert) -->
+    <div id="toast" class="fixed top-4 right-4 z-50 transform transition-all duration-300 translate-x-full opacity-0 max-w-sm">
+        <div id="toast-content" class="px-4 py-3 rounded-xl shadow-xl font-bold text-white flex items-center gap-3 border-2 border-white/20">
+            <span id="toast-icon" class="text-xl">💡</span>
+            <span id="toast-msg" class="text-sm sm:text-base">Thông báo</span>
+        </div>
+    </div>
+
+    <!-- Modal Chúc Mừng Hoàn Thành -->
+    <div id="win-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div id="win-modal-card" class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl border-4 border-amber-400 animate-pop relative overflow-hidden">
+            <div id="modal-icon" class="text-5xl mb-3">🎖️🇻🇳🏆</div>
+            <h2 id="modal-title" class="text-2xl sm:text-3xl font-bold text-emerald-700 mb-2">CHIẾN THẮNG!</h2>
+            <p id="modal-desc" class="text-slate-600 font-medium mb-3">
+                Đội / Học sinh <span id="modal-student-name" class="font-bold text-slate-900">Học sinh</span> lớp <span id="modal-student-class" class="font-bold text-slate-900">12</span> đã trả lời đúng tất cả câu hỏi để giải mã trọn vẹn bức tranh:
+            </p>
+            <div id="modal-box" class="bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4 mb-4">
+                <p id="modal-picture-title" class="text-lg font-bold text-emerald-800">"Chú Bộ Đội Cụ Hồ & Lá Cờ Tổ Quốc"</p>
+                <p id="modal-stats" class="text-xs sm:text-sm text-emerald-700 font-semibold mt-1.5">Kết quả: 6/6 câu đúng | Thời gian: 00:00</p>
+            </div>
+            <div id="sync-status-banner" class="text-xs font-bold px-3 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 mb-5">
+                ⏳ Đang lưu kết quả vào hệ thống...
+            </div>
+            <div class="flex gap-3 justify-center">
+                <button onclick="closeWinModal()" class="px-5 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 font-bold text-slate-700 transition">Xem lại tranh</button>
+                <button onclick="resetGame()" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 font-bold text-white shadow-lg shadow-emerald-600/30 transition">Chơi lại</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Cấu Hình Google Trang Tính & Bảng Điểm Dành Cho Giáo Viên -->
+    <div id="sheets-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-7 shadow-2xl border-4 border-emerald-500 animate-pop max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between pb-3 mb-4 border-b border-slate-200">
+                <h3 class="text-lg sm:text-xl font-extrabold text-emerald-800 flex items-center gap-2">
+                    <span>📊</span> Liên Kết Google Trang Tính & Kết Quả Học Sinh
+                </h3>
+                <button onclick="closeSheetsModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold text-slate-600">✕</button>
+            </div>
+
+            <!-- Phần 1: Nhập Link Google Apps Script Web App -->
+            <div class="bg-emerald-50/80 border border-emerald-200 rounded-2xl p-4 mb-4">
+                <label class="block text-xs sm:text-sm font-bold text-emerald-900 mb-1.5">
+                    🔗 Dán đường dẫn Google Apps Script Web App (URL nhận dữ liệu):
+                </label>
+                <div class="flex flex-col sm:flex-row gap-2">
+                    <input id="webhook-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 px-3 py-2 rounded-xl border border-emerald-300 text-xs sm:text-sm bg-white focus:outline-none focus:border-emerald-600">
+                    <button onclick="saveWebhookUrl()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow transition whitespace-nowrap">
+                        Lưu cấu hình
+                    </button>
+                </div>
+                <details class="mt-2.5 text-xs text-slate-700">
+                    <summary class="cursor-pointer font-bold text-emerald-700 hover:underline">📖 Xem hướng dẫn tạo link Google Sheets trong 1 phút</summary>
+                    <div class="mt-2 p-3 bg-white rounded-xl border border-emerald-200 space-y-1.5 leading-relaxed">
+                        <p><strong>Bước 1:</strong> Mở Google Trang Tính (Google Sheets) mới, đặt tên các cột hàng 1: <code>Thời gian nộp | Họ và tên | Lớp | Số câu đúng | Số lần sai | Thời gian làm bài</code>.</p>
+                        <p><strong>Bước 2:</strong> Chọn menu <strong>Tiện ích mở rộng (Extensions) → Apps Script</strong>, xóa mã cũ và dán đoạn mã sau:</p>
+                        <pre class="bg-slate-900 text-emerald-300 p-2 rounded-lg overflow-x-auto text-[11px]">function doPost(e) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  var data = JSON.parse(e.postData.contents);
+  sheet.appendRow([new Date(), data.name, data.className, data.score, data.wrongCount, data.duration]);
+  return ContentService.createTextOutput(JSON.stringify({result: "success"})).setMimeType(ContentService.MimeType.JSON);
+}</pre>
+                        <p><strong>Bước 3:</strong> Nhấn <strong>Triển khai (Deploy) → Tùy chọn triển khai mới → Ứng dụng web (Web app)</strong>. Chọn quyền truy cập: <strong>Bất kỳ ai (Anyone)</strong> → Nhấn Triển khai và copy URL dán vào ô phía trên!</p>
+                    </div>
+                </details>
+            </div>
+
+            <!-- Phần 2: Bảng thống kê kết quả đã lưu trên máy -->
+            <div>
+                <div class="flex items-center justify-between mb-2">
+                    <h4 class="text-sm font-bold text-slate-800">📋 Danh sách kết quả đã ghi nhận gần đây:</h4>
+                    <button onclick="exportCSV()" class="text-xs bg-amber-500 hover:bg-amber-600 text-white font-bold px-3 py-1.5 rounded-lg shadow-sm transition">
+                        ⬇️ Tải file Excel (.CSV)
+                    </button>
+                </div>
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left text-xs">
+                        <thead class="bg-slate-100 text-slate-700 font-bold border-b border-slate-200">
+                            <tr>
+                                <th class="p-2.5">Họ và tên / Đội</th>
+                                <th class="p-2.5">Lớp</th>
+                                <th class="p-2.5">Điểm</th>
+                                <th class="p-2.5">Chọn sai</th>
+                                <th class="p-2.5">Thời gian</th>
+                                <th class="p-2.5">Trạng thái Sheet</th>
+                            </tr>
+                        </thead>
+                        <tbody id="results-table-body" class="divide-y divide-slate-100">
+                            <tr><td colspan="6" class="p-4 text-center text-slate-400">Chưa có dữ liệu học sinh làm bài.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Container Chính: Phiếu Bài Tập & Bảng Giải Mã -->
+    <div class="w-full max-w-7xl bg-amber-50/95 backdrop-blur rounded-3xl shadow-2xl border-4 border-amber-200/80 p-3 sm:p-5 lg:p-6">
+        
+        <!-- Thanh tiêu đề nhỏ trên cùng -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b-2 border-amber-200">
+            <div class="flex items-center gap-2">
+                <span class="bg-emerald-700 text-white text-xs sm:text-sm font-bold px-3 py-1 rounded-full shadow">HÓA HỌC 12</span>
+                <h1 class="text-base sm:text-xl font-bold text-emerald-900">CHƯƠNG 4: POLYMER - GIẢI MÃ BỨC TRANH</h1>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <span id="timer-badge" class="bg-slate-200 text-slate-800 text-xs sm:text-sm font-bold px-3 py-1 rounded-full">
+                    ⏱️ 00:00
+                </span>
+                <span id="progress-badge" class="bg-amber-200 text-amber-900 text-xs sm:text-sm font-bold px-3 py-1 rounded-full">
+                    Đã giải: 0/6 câu
+                </span>
+                <button onclick="openSheetsModal()" class="text-xs sm:text-sm bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1 rounded-full shadow-sm transition flex items-center gap-1">
+                    📊 Google Sheets / Bảng điểm
+                </button>
+                <button onclick="resetGame()" class="text-xs sm:text-sm bg-rose-100 hover:bg-rose-200 text-rose-700 font-bold px-3 py-1 rounded-full transition">
+                    ↺ Làm lại
+                </button>
+            </div>
+        </div>
+
+        <!-- Bố cục 2 cột giống hệt ảnh mẫu -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
+            
+            <!-- CỘT TRÁI: PHIẾU CÂU HỎI TRẮC NGHIỆM (6 CÂU) -->
+            <div class="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-6 shadow-md border-2 border-slate-200">
+                <!-- Dòng Họ và tên / Lớp -->
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 pb-4 mb-4 border-b-2 border-dashed border-slate-300 text-sm sm:text-base font-bold">
+                    <div class="flex items-center gap-2 w-full sm:w-2/3">
+                        <label for="student-name" class="whitespace-nowrap text-slate-800">Tên đội / Học sinh:</label>
+                        <input id="student-name" type="text" placeholder="Nhập tên đội hoặc họ tên..." class="w-full border-b-2 border-dotted border-slate-400 focus:border-emerald-600 outline-none px-1 py-0.5 text-emerald-800 font-semibold bg-transparent">
+                    </div>
+                    <div class="flex items-center gap-2 w-full sm:w-1/3">
+                        <label for="student-class" class="whitespace-nowrap text-slate-800">Lớp:</label>
+                        <input id="student-class" type="text" placeholder="12A..." class="w-full border-b-2 border-dotted border-slate-400 focus:border-emerald-600 outline-none px-1 py-0.5 text-emerald-800 font-semibold bg-transparent">
+                    </div>
+                </div>
+
+                <!-- Danh sách 6 câu hỏi -->
+                <div id="questions-container" class="space-y-4 max-h-[68vh] overflow-y-auto pr-1">
+                    <!-- Nội dung câu hỏi được render bằng JS -->
+                </div>
+            </div>
+
+            <!-- CỘT PHẢI: GIẢI MÃ BỨC TRANH -->
+            <div class="lg:col-span-6 bg-white rounded-2xl p-4 sm:p-5 shadow-md border-2 border-slate-200 flex flex-col items-center">
+                <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-wide text-center uppercase">
+                    GIẢI MÃ BỨC TRANH
+                </h2>
+                
+                <!-- Khung hướng dẫn phía trên lưới -->
+                <div class="mt-2 mb-3 px-4 py-1.5 rounded-xl border-2 border-slate-700 bg-slate-50 text-center shadow-sm">
+                    <p class="text-xs sm:text-sm font-bold italic text-slate-800">
+                        Mỗi câu chỉ được trả lời 1 lần! Đội chiến thắng là đội trả lời đúng cả 6 câu để hiện trọn vẹn hình Chú Bộ Đội.
+                    </p>
+                </div>
+
+                <!-- Thanh trạng thái các màu đã mở khóa -->
+                <div class="w-full mb-3 bg-slate-100 p-2.5 rounded-xl border border-slate-200">
+                    <div class="flex items-center justify-between gap-2 mb-2">
+                        <span class="text-xs font-bold text-slate-600 uppercase">Bảng màu chuẩn Chú Bộ Đội:</span>
+                        <span class="text-[11px] font-bold text-emerald-700">✨ Tự động tô khi chọn đáp án</span>
+                    </div>
+                    <div id="palette-container" class="grid grid-cols-5 gap-1.5 sm:gap-2">
+                        <!-- Các ô trạng thái màu render bằng JS -->
+                    </div>
+                </div>
+
+                <!-- Lưới Bức Tranh 16x16 -->
+                <div class="w-full max-w-[440px] aspect-square bg-white p-1 border-2 border-slate-800 shadow-inner rounded-lg overflow-hidden">
+                    <div id="pixel-grid" class="grid grid-cols-16 grid-rows-16 w-full h-full border-t border-l border-slate-400" style="grid-template-columns: repeat(16, minmax(0, 1fr)); grid-template-rows: repeat(16, minmax(0, 1fr));">
+                        <!-- 256 ô pixel render bằng JS -->
+                    </div>
+                </div>
+
+                <!-- Khung Lưu ý quy tắc tô màu ở dưới cùng (giống ảnh mẫu) -->
+                <div class="w-full mt-3 px-3.5 py-2.5 rounded-xl border-2 border-slate-700 bg-rose-50/60 text-xs sm:text-sm leading-relaxed">
+                    <p class="italic text-slate-800">
+                        <span class="font-extrabold text-rose-700 underline">Lưu ý:</span> 
+                        Tô <span class="font-bold text-red-600">màu đỏ</span> vào đáp án đúng của <span class="font-bold">câu 1</span>; 
+                        <span class="font-bold text-green-700">màu xanh lá cây</span> vào đáp án đúng của <span class="font-bold">câu 2, 5</span>; 
+                        <span class="font-bold text-amber-500">màu vàng</span> vào đáp án đúng của <span class="font-bold">câu 3</span>; 
+                        <span class="font-bold text-orange-400">màu da (hồng cam nhạt)</span> vào đáp án đúng của <span class="font-bold">câu 4</span>; 
+                        <span class="font-bold text-slate-900">màu đen</span> vào đáp án đúng của <span class="font-bold">câu 6</span>. 
+                        <span class="text-rose-700 font-semibold">(Mỗi câu chỉ chọn 1 lần; chọn sai sẽ tô màu lệch khỏi bức tranh!).</span>
+                    </p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. DỮ LIỆU CÂU HỎI CHƯƠNG POLYMER (HÓA 12)
+        // ==========================================
+        const questionsData = [
+            {
+                id: 1,
+                question: "Polymer nào sau đây được điều chế bằng phản ứng trùng ngưng?",
+                options: {
+                    a: "Polyethylene (PE)",
+                    b: "Nylon-6,6",
+                    c: "Poly(vinyl chloride) (PVC)",
+                    d: "Polystyrene (PS)"
+                },
+                correct: "b", // Mã đúng: 1b -> Tô màu ĐỎ (Lá cờ Tổ quốc)
+                colorKey: "red",
+                explanation: "Nylon-6,6 được điều chế từ phản ứng trùng ngưng hexamethylenediamine và adipic acid."
+            },
+            {
+                id: 2,
+                question: "Monomer dùng để điều chế thủy tinh hữu cơ Plexiglas (PMMA) là:",
+                options: {
+                    a: "Methyl methacrylate",
+                    b: "Vinyl acetate",
+                    c: "Acrylonitrile",
+                    d: "Methyl acrylate"
+                },
+                correct: "a", // Mã đúng: 2a -> Tô màu XANH LÁ CÂY (Mũ tai bèo & Quân phục)
+                colorKey: "green",
+                explanation: "Trùng hợp methyl methacrylate tạo thành poly(methyl methacrylate) - thủy tinh hữu cơ."
+            },
+            {
+                id: 3,
+                question: "Tơ nào sau đây thuộc loại tơ bán tổng hợp (tơ nhân tạo)?",
+                options: {
+                    a: "Tơ tằm",
+                    b: "Tơ capron",
+                    c: "Tơ nitron (olon)",
+                    d: "Tơ visco"
+                },
+                correct: "d", // Mã đúng: 3d -> Tô màu VÀNG (Sao vàng trên mũ & trên cờ)
+                colorKey: "yellow",
+                explanation: "Tơ visco và tơ cellulose acetate là tơ bán tổng hợp, xuất phát từ polymer thiên nhiên (cellulose)."
+            },
+            {
+                id: 4,
+                question: "Cao su buna-S được tạo thành khi đồng trùng hợp buta-1,3-diene với:",
+                options: {
+                    a: "Lưu huỳnh",
+                    b: "Acrylonitrile",
+                    c: "Styrene",
+                    d: "Isoprene"
+                },
+                correct: "c", // Mã đúng: 4c -> Tô màu DA (Khuôn mặt & bàn tay chú bộ đội)
+                colorKey: "skin",
+                explanation: "Chữ S trong cao su buna-S chính là viết tắt của Styrene."
+            },
+            {
+                id: 5,
+                question: "Polymer có cấu trúc mạng không gian là:",
+                options: {
+                    a: "Amylose",
+                    b: "Cao su lưu hóa",
+                    c: "PVC",
+                    d: "Amylopectin"
+                },
+                correct: "b", // Mã đúng: 5b -> Tô màu XANH LÁ CÂY (Mũ tai bèo & Quân phục)
+                colorKey: "green",
+                explanation: "Cao su lưu hóa và nhựa bakelite có cấu trúc mạng không gian nhờ các cầu nối disulfide (-S-S-)."
+            },
+            {
+                id: 6,
+                question: "Mắt xích của polymer polyethylene (PE) có phân tử khối bằng:",
+                options: {
+                    a: "28",
+                    b: "62,5",
+                    c: "104",
+                    d: "100"
+                },
+                correct: "a", // Mã đúng: 6a -> Tô màu ĐEN (Tóc, mắt, viền nét vẽ)
+                colorKey: "black",
+                explanation: "Mắt xích PE là (-CH2-CH2-), có M = 14 + 14 = 28 amu."
+            }
+        ];
+
+        // Bảng định nghĩa màu sắc chuẩn của Chú Bộ Đội
+        const colorPalette = {
+            red:    { name: "Đỏ (Câu 1)",       hex: "#dc2626", text: "text-white",     border: "border-red-800",    questions: [1] },
+            green:  { name: "Xanh lá (Câu 2,5)",hex: "#3f7d3a", text: "text-white",     border: "border-green-900",  questions: [2, 5] },
+            yellow: { name: "Vàng (Câu 3)",     hex: "#facc15", text: "text-slate-900", border: "border-amber-500",  questions: [3] },
+            skin:   { name: "Màu da (Câu 4)",   hex: "#fcd5b5", text: "text-slate-900", border: "border-orange-300", questions: [4] },
+            black:  { name: "Đen (Câu 6)",      hex: "#1e293b", text: "text-white",     border: "border-slate-950",  questions: [6] }
+        };
+
+        // ==========================================
+        // 2. BẢN ĐỒ LƯỚI PIXEL 16x16 (BỨC TRANH CHÚ BỘ ĐỘI)
+        // ==========================================
+        const gridMap = [
+            ["1a","3b","4d","2c","5a","6a","6a","6a","6a","6a","6a","2d","5c","3a","4b","1d"],
+            ["3c","5d","1d","6b","6a","2a","5b","3d","3d","2a","5b","6a","3b","5a","2c","6d"],
+            ["2d","4b","6c","6a","2a","5b","2a","3d","3d","5b","2a","5b","6a","6b","3a","5d"],
+            ["5a","1c","6a","2a","5b","2a","5b","2a","5b","2a","5b","2a","5b","6a","2d","4b"],
+            ["4d","6a","2a","5b","6a","6a","6a","6a","6a","6a","6a","6a","2a","5b","6a","3a"],
+            ["1a","6a","6a","6a","6a","4c","4c","4c","4c","4c","4c","6a","6a","6a","6a","5a"],
+            ["6d","2a","4b","6a","4c","6a","4c","4c","4c","4c","6a","4c","6a","3c","4d","1b"],
+            ["6a","6a","6a","6a","4c","4c","4c","4c","4c","4c","4c","4c","6a","2b","5d","6c"],
+            ["6a","1b","1b","6a","4c","4c","4c","6a","6a","4c","4c","4c","6a","1a","3b","4d"],
+            ["6a","1b","3d","6a","6a","4c","4c","4c","4c","4c","4c","6a","6a","2c","6b","4b"],
+            ["6a","1b","1b","6a","2c","6a","6a","4c","4c","6a","6a","3c","1d","5a","3a","6d"],
+            ["6a","6a","6a","6a","6a","2a","5b","6a","6a","2a","5b","6a","2b","4d","1c","5d"],
+            ["6a","4c","4c","6a","2a","5b","2a","5b","2a","5b","2a","5b","6a","3a","6b","2d"],
+            ["6a","4c","4c","6a","5b","2a","5b","2a","5b","2a","5b","2a","6a","4c","6a","3b"],
+            ["6a","1d","3b","6a","2a","5b","2a","5b","2a","5b","2a","5b","6a","4c","6a","5d"],
+            ["6a","3c","1a","6a","6a","6a","6a","6a","6a","6a","6a","6a","6a","6a","6a","2d"]
+        ];
+
+        // Trạng thái trò chơi
+        let solvedQuestions = new Set();     // Lưu ID các câu đã trả lời đúng
+        let selectedAnswers = {};            // Lưu đáp án hiện tại của từng câu: { 1: 'a', 2: 'a' }
+        let coloredCells = {};               // Lưu trạng thái màu của từng ô: { "r-c": { hex, isDark, isWrong } }
+        let wrongCount = 0;                  // Đếm số lần chọn sai
+        let timerInterval = null;            // Bộ đếm giây
+        let elapsedSeconds = 0;
+
+        // Bảng màu nhiễu (màu sai) khi chọn nhầm đáp án
+        const wrongColorPalette = [
+            "#a855f7", // Tím
+            "#06b6d4", // Xanh lơ
+            "#78716c", // Xám nâu
+            "#ec4899", // Hồng đậm
+            "#84cc16"  // Xanh nõn chuối
+        ];
+
+        // ==========================================
+        // 3. KHỞI TẠO & RENDER GIAO DIỆN
+        // ==========================================
+        function initGame() {
+            const savedUrl = localStorage.getItem("polymer_sheets_webhook");
+            if (savedUrl) {
+                const inputEl = document.getElementById("webhook-url-input");
+                if (inputEl) inputEl.value = savedUrl;
+            }
+            renderQuestions();
+            renderPalette();
+            renderGrid();
+            updateProgress();
+            startTimer();
+        }
+
+        function startTimer() {
+            clearInterval(timerInterval);
+            elapsedSeconds = 0;
+            updateTimerUI();
+            timerInterval = setInterval(() => {
+                elapsedSeconds++;
+                updateTimerUI();
+            }, 1000);
+        }
+
+        function formatTime(sec) {
+            const m = String(Math.floor(sec / 60)).padStart(2, "0");
+            const s = String(sec % 60).padStart(2, "0");
+            return `${m}:${s}`;
+        }
+
+        function updateTimerUI() {
+            const badge = document.getElementById("timer-badge");
+            if (badge) badge.textContent = `⏱️ ${formatTime(elapsedSeconds)}`;
+        }
+
+        // Render danh sách 6 câu hỏi bên trái (Mỗi câu chỉ được trả lời 1 lần)
+        function renderQuestions() {
+            const container = document.getElementById("questions-container");
+            container.innerHTML = "";
+
+            questionsData.forEach((q) => {
+                const chosenOpt = selectedAnswers[q.id];
+                const isAnswered = Boolean(chosenOpt);
+                const isSolved = solvedQuestions.has(q.id);
+                const hasWrongChoice = isAnswered && !isSolved;
+
+                const qCard = document.createElement("div");
+                qCard.id = `q-card-${q.id}`;
+                qCard.className = `p-3.5 rounded-xl border-2 transition-all ${
+                    isSolved 
+                    ? "bg-emerald-50/70 border-emerald-400" 
+                    : hasWrongChoice
+                        ? "bg-rose-50/70 border-rose-400"
+                        : "bg-slate-50/60 border-slate-200 hover:border-slate-300"
+                }`;
+
+                // Tiêu đề câu hỏi
+                let statusBadge = "";
+                if (isSolved) {
+                    statusBadge = `<span class="shrink-0 text-xs font-extrabold px-2 py-0.5 rounded-md bg-emerald-600 text-white">✅ Đúng (${q.id}${q.correct})</span>`;
+                } else if (hasWrongChoice) {
+                    statusBadge = `<span class="shrink-0 text-xs font-extrabold px-2 py-0.5 rounded-md bg-rose-600 text-white">❌ Sai (${q.id}${chosenOpt}) - Đã khóa</span>`;
+                }
+
+                let headerHTML = `
+                    <div class="flex items-start justify-between gap-2 mb-2">
+                        <p class="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+                            <span class="italic text-emerald-800">Câu ${q.id}:</span> ${q.question}
+                        </p>
+                        ${statusBadge}
+                    </div>
+                `;
+
+                // 4 đáp án A, B, C, D chia 2 cột (Khóa toàn bộ ngay sau khi đã chọn 1 lần)
+                let optionsHTML = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">`;
+                ["a", "b", "c", "d"].forEach((optKey) => {
+                    const label = optKey.toUpperCase();
+                    const isChosenCorrect = isSolved && q.correct === optKey;
+                    const isChosenWrong = hasWrongChoice && chosenOpt === optKey;
+                    
+                    optionsHTML += `
+                        <button 
+                            onclick="handleAnswer(${q.id}, '${optKey}', this)"
+                            ${isAnswered ? "disabled" : ""}
+                            class="text-left px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold border transition-all flex items-center gap-2 ${
+                                isChosenCorrect
+                                ? "bg-emerald-600 text-white border-emerald-700 shadow-sm font-bold"
+                                : isChosenWrong
+                                    ? "bg-rose-600 text-white border-rose-700 shadow-sm font-bold"
+                                    : isAnswered
+                                        ? "bg-white/60 text-slate-400 border-slate-200 cursor-not-allowed"
+                                        : "bg-white hover:bg-amber-50 text-slate-800 border-slate-300 hover:border-amber-400 active:scale-[0.98]"
+                            }"
+                        >
+                            <span class="font-extrabold italic">${label}.</span>
+                            <span>${q.options[optKey]}</span>
+                        </button>
+                    `;
+                });
+                optionsHTML += `</div>`;
+
+                // Giải thích ngắn sau khi đã khóa câu trả lời
+                let expHTML = "";
+                if (isSolved) {
+                    expHTML = `
+                        <div class="mt-2.5 text-xs text-emerald-800 bg-emerald-100/80 px-3 py-1.5 rounded-lg border border-emerald-300 font-medium">
+                            💡 <strong>Giải thích:</strong> ${q.explanation}
+                        </div>
+                    `;
+                } else if (hasWrongChoice) {
+                    expHTML = `
+                        <div class="mt-2.5 text-xs text-rose-800 bg-rose-100/80 px-3 py-1.5 rounded-lg border border-rose-300 font-medium">
+                            🎨 <strong>Đã chọn sai (hết lượt chọn câu này)!</strong> Các ô mã <strong>${q.id}${chosenOpt}</strong> đã bị tô màu lệch khỏi hình Chú Bộ Đội.
+                        </div>
+                    `;
+                }
+
+                qCard.innerHTML = headerHTML + optionsHTML + expHTML;
+                container.appendChild(qCard);
+            });
+        }
+
+        // Xử lý khi học sinh chọn đáp án -> Chỉ cho phép trả lời 1 lần duy nhất mỗi câu
+        function handleAnswer(qId, chosenOpt, btnEl) {
+            const q = questionsData.find(item => item.id === qId);
+            // Nếu câu hỏi đã được trả lời rồi (dù đúng hay sai) thì không cho chọn lại
+            if (!q || selectedAnswers[qId]) return;
+
+            selectedAnswers[qId] = chosenOpt;
+
+            if (chosenOpt === q.correct) {
+                solvedQuestions.add(qId);
+                const colorInfo = colorPalette[q.colorKey];
+
+                // Tự động tô màu chuẩn của Chú Bộ Đội
+                const paintedCount = autoPaintForCode(`${q.id}${chosenOpt}`, colorInfo.hex, q.colorKey === "black", false);
+
+                showToast(`Chính xác! Đã tô đúng ${paintedCount} ô mã "${q.id}${chosenOpt}" (${colorInfo.name.split(" ")[0]})!`, "success");
+
+                renderQuestions();
+                renderPalette();
+                updateProgress();
+                checkCompletion();
+            } else {
+                wrongCount++;
+                // Chọn một màu sai lệch để tô vào mã đáp án sai
+                const wrongHex = wrongColorPalette[(qId + chosenOpt.charCodeAt(0)) % wrongColorPalette.length];
+                const paintedCount = autoPaintForCode(`${q.id}${chosenOpt}`, wrongHex, false, true);
+
+                btnEl.classList.add("animate-shake");
+                showToast(`Sai rồi! Đã tô màu lệch vào ${paintedCount} ô "${q.id}${chosenOpt}". Câu ${q.id} đã khóa lượt chọn!`, "error");
+
+                setTimeout(() => {
+                    renderQuestions();
+                    updateProgress();
+                    checkCompletion();
+                }, 320);
+            }
+        }
+
+        // Tự động tô các ô tương ứng với mã code (cả đúng lẫn sai)
+        function autoPaintForCode(targetCode, hexColor, isDarkBg, isWrong) {
+            let count = 0;
+            for (let r = 0; r < 16; r++) {
+                for (let c = 0; c < 16; c++) {
+                    if (gridMap[r][c] === targetCode) {
+                        const cellId = `${r}-${c}`;
+                        coloredCells[cellId] = { hex: hexColor, isDark: isDarkBg, isWrong };
+                        const cellEl = document.getElementById(`cell-${cellId}`);
+                        if (cellEl) {
+                            cellEl.style.backgroundColor = hexColor;
+                            cellEl.style.color = isDarkBg ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.35)";
+                            cellEl.classList.remove("pixel-painted");
+                            void cellEl.offsetWidth; // Trigger reflow để chạy lại animation
+                            cellEl.classList.add("pixel-painted");
+                        }
+                        count++;
+                    }
+                }
+            }
+            return count;
+        }
+
+        // Kiểm tra xem một màu chuẩn đã được mở khóa hoàn toàn chưa
+        function isColorUnlocked(colorKey) {
+            const reqQuestions = colorPalette[colorKey].questions;
+            return reqQuestions.every(qId => solvedQuestions.has(qId));
+        }
+
+        // Render bảng hiển thị trạng thái các màu
+        function renderPalette() {
+            const container = document.getElementById("palette-container");
+            container.innerHTML = "";
+
+            Object.keys(colorPalette).forEach((key) => {
+                const info = colorPalette[key];
+                const unlocked = isColorUnlocked(key);
+
+                const item = document.createElement("div");
+                item.className = `flex flex-col items-center justify-center p-2 rounded-xl border-2 text-xs font-bold transition-all ${
+                    unlocked
+                        ? `border-emerald-500 bg-white shadow-sm`
+                        : "border-slate-200 bg-slate-200/70 opacity-60"
+                }`;
+
+                item.innerHTML = `
+                    <span class="w-5 h-5 rounded-full border border-black/20 mb-1 shadow-inner" style="background-color: ${info.hex}"></span>
+                    <span class="text-[11px] leading-tight text-center text-slate-800">${info.name}</span>
+                    <span class="text-[10px] mt-0.5 font-extrabold ${unlocked ? 'text-emerald-600' : 'text-slate-400'}">
+                        ${unlocked ? '✓ Chuẩn màu' : '🔒 Chưa mở'}
+                    </span>
+                `;
+                container.appendChild(item);
+            });
+        }
+
+        // Render lưới 16x16
+        function renderGrid() {
+            const gridEl = document.getElementById("pixel-grid");
+            gridEl.innerHTML = "";
+
+            for (let r = 0; r < 16; r++) {
+                for (let c = 0; c < 16; c++) {
+                    const code = gridMap[r][c];
+                    const cellId = `${r}-${c}`;
+                    const appliedColorKey = coloredCells[cellId];
+
+                    const cell = document.createElement("div");
+                    cell.id = `cell-${cellId}`;
+                    cell.className = "pixel-cell border-r border-b border-slate-400 flex items-center justify-center text-[9px] sm:text-[11px] font-bold";
+                    cell.textContent = code;
+
+                    if (appliedColorKey) {
+                        cell.style.backgroundColor = appliedColorKey.hex;
+                        cell.style.color = appliedColorKey.isDark ? "rgba(255,255,255,0.35)" : "rgba(0,0,0,0.35)";
+                    } else {
+                        cell.style.backgroundColor = "#ffffff";
+                        cell.style.color = "#334155";
+                    }
+
+                    gridEl.appendChild(cell);
+                }
+            }
+        }
+
+        function updateProgress() {
+            const badge = document.getElementById("progress-badge");
+            const answeredCount = Object.keys(selectedAnswers).length;
+            badge.textContent = `Đã làm: ${answeredCount}/6 câu (Đúng: ${solvedQuestions.size})`;
+        }
+
+        // Kiểm tra hoàn thành cả 6 câu (thắng khi đúng 6/6, thua/chưa đạt khi có câu sai)
+        function checkCompletion() {
+            const answeredCount = Object.keys(selectedAnswers).length;
+            if (answeredCount === 6) {
+                clearInterval(timerInterval);
+
+                const isPerfectWin = solvedQuestions.size === 6;
+                const nameInput = document.getElementById("student-name").value.trim() || "Đội / Học sinh";
+                const classInput = document.getElementById("student-class").value.trim() || "12";
+                const durationStr = formatTime(elapsedSeconds);
+                const scoreText = `${solvedQuestions.size}/6 câu đúng`;
+
+                const cardEl = document.getElementById("win-modal-card");
+                const iconEl = document.getElementById("modal-icon");
+                const titleEl = document.getElementById("modal-title");
+                const descEl = document.getElementById("modal-desc");
+                const boxEl = document.getElementById("modal-box");
+                const picTitleEl = document.getElementById("modal-picture-title");
+                const statsEl = document.getElementById("modal-stats");
+
+                if (isPerfectWin) {
+                    cardEl.className = "bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl border-4 border-amber-400 animate-pop relative overflow-hidden";
+                    iconEl.textContent = "🎖️🇻🇳🏆";
+                    titleEl.className = "text-2xl sm:text-3xl font-bold text-emerald-700 mb-2";
+                    titleEl.textContent = "ĐỘI CHIẾN THẮNG!";
+                    descEl.innerHTML = `Chúc mừng <span class="font-bold text-slate-900">${nameInput}</span> lớp <span class="font-bold text-slate-900">${classInput}</span> đã trả lời đúng tất cả 6/6 câu hỏi để giải mã trọn vẹn bức tranh:`;
+                    boxEl.className = "bg-emerald-50 border-2 border-emerald-200 rounded-2xl p-4 mb-4";
+                    picTitleEl.className = "text-lg font-bold text-emerald-800";
+                    picTitleEl.textContent = `"Chú Bộ Đội Cụ Hồ & Lá Cờ Tổ Quốc"`;
+                    statsEl.className = "text-xs sm:text-sm text-emerald-700 font-semibold mt-1.5";
+                    statsEl.textContent = `Kết quả: 6/6 câu đúng | Thời gian: ${durationStr}`;
+                } else {
+                    cardEl.className = "bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 text-center shadow-2xl border-4 border-rose-400 animate-pop relative overflow-hidden";
+                    iconEl.textContent = "🎨😅📋";
+                    titleEl.className = "text-2xl sm:text-3xl font-bold text-rose-600 mb-2";
+                    titleEl.textContent = "CHƯA GIẢI MÃ ĐÚNG!";
+                    descEl.innerHTML = `Đội / Học sinh <span class="font-bold text-slate-900">${nameInput}</span> lớp <span class="font-bold text-slate-900">${classInput}</span> đã hoàn thành lượt chơi nhưng có <span class="font-bold text-rose-600">${wrongCount} câu sai</span> nên bức tranh Chú Bộ Đội bị tô sai màu!`;
+                    boxEl.className = "bg-rose-50 border-2 border-rose-200 rounded-2xl p-4 mb-4";
+                    picTitleEl.className = "text-base font-bold text-rose-800";
+                    picTitleEl.textContent = `Cần trả lời đúng 6/6 câu để giành chiến thắng!`;
+                    statsEl.className = "text-xs sm:text-sm text-rose-700 font-semibold mt-1.5";
+                    statsEl.textContent = `Kết quả: ${solvedQuestions.size}/6 câu đúng (${wrongCount} câu sai) | Thời gian: ${durationStr}`;
+                }
+
+                // Lưu kết quả vào danh sách cục bộ & gửi sang Google Trang Tính
+                submitResultToSheets({
+                    timestamp: new Date().toLocaleString("vi-VN"),
+                    name: nameInput,
+                    className: classInput,
+                    score: isPerfectWin ? `6/6 (CHIẾN THẮNG)` : scoreText,
+                    wrongCount: wrongCount,
+                    duration: durationStr
+                });
+
+                setTimeout(() => {
+                    const modal = document.getElementById("win-modal");
+                    modal.classList.remove("hidden");
+                    modal.classList.add("flex");
+                }, 650);
+            }
+        }
+
+        function closeWinModal() {
+            const modal = document.getElementById("win-modal");
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+
+        // ==========================================
+        // 4. TÍCH HỢP GOOGLE TRANG TÍNH (GOOGLE SHEETS)
+        // ==========================================
+        function openSheetsModal() {
+            renderResultsTable();
+            const modal = document.getElementById("sheets-modal");
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
+        }
+
+        function closeSheetsModal() {
+            const modal = document.getElementById("sheets-modal");
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        }
+
+        function saveWebhookUrl() {
+            const url = document.getElementById("webhook-url-input").value.trim();
+            localStorage.setItem("polymer_sheets_webhook", url);
+            showToast(url ? "Đã lưu liên kết Google Trang Tính!" : "Đã xóa liên kết Google Trang Tính.", "success");
+        }
+
+        async function submitResultToSheets(record) {
+            const banner = document.getElementById("sync-status-banner");
+            const webhookUrl = localStorage.getItem("polymer_sheets_webhook") || "";
+            
+            // Lưu vào localStorage để xem bảng điểm trực tiếp trên web
+            const localRecords = JSON.parse(localStorage.getItem("polymer_student_results") || "[]");
+            
+            if (!webhookUrl) {
+                record.syncStatus = "Đã lưu trên máy (Chưa gắn link Sheet)";
+                localRecords.unshift(record);
+                localStorage.setItem("polymer_student_results", JSON.stringify(localRecords));
+                if (banner) {
+                    banner.className = "text-xs font-bold px-3 py-2 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 mb-5";
+                    banner.textContent = "💾 Đã lưu kết quả vào Bảng điểm (Giáo viên có thể gắn link Google Sheets ở nút trên).";
+                }
+                return;
+            }
+
+            try {
+                if (banner) {
+                    banner.className = "text-xs font-bold px-3 py-2 rounded-xl bg-sky-50 text-sky-700 border border-sky-200 mb-5";
+                    banner.textContent = "⏳ Đang gửi kết quả lên Google Trang Tính...";
+                }
+
+                await fetch(webhookUrl, {
+                    method: "POST",
+                    mode: "no-cors",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(record)
+                });
+
+                record.syncStatus = "✅ Đã gửi Google Sheet";
+                localRecords.unshift(record);
+                localStorage.setItem("polymer_student_results", JSON.stringify(localRecords));
+
+                if (banner) {
+                    banner.className = "text-xs font-bold px-3 py-2 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 mb-5";
+                    banner.textContent = "✅ Đã gửi kết quả thành công về Google Trang Tính của Giáo viên!";
+                }
+            } catch (err) {
+                record.syncStatus = "⚠️ Lỗi gửi (Đã lưu trên máy)";
+                localRecords.unshift(record);
+                localStorage.setItem("polymer_student_results", JSON.stringify(localRecords));
+
+                if (banner) {
+                    banner.className = "text-xs font-bold px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 mb-5";
+                    banner.textContent = "⚠️ Không thể kết nối mạng tới Google Sheet, đã lưu tạm trên máy!";
+                }
+            }
+        }
+
+        function renderResultsTable() {
+            const tbody = document.getElementById("results-table-body");
+            const localRecords = JSON.parse(localStorage.getItem("polymer_student_results") || "[]");
+
+            if (localRecords.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="p-4 text-center text-slate-400">Chưa có dữ liệu học sinh làm bài.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = localRecords.map(r => `
+                <tr class="hover:bg-slate-50">
+                    <td class="p-2.5 font-bold text-slate-800">${r.name}</td>
+                    <td class="p-2.5 font-semibold text-slate-600">${r.className}</td>
+                    <td class="p-2.5 font-bold text-emerald-700">${r.score}</td>
+                    <td class="p-2.5 text-rose-600 font-semibold">${r.wrongCount} lần</td>
+                    <td class="p-2.5 text-slate-600">${r.duration}</td>
+                    <td class="p-2.5 text-[11px] font-semibold text-slate-600">${r.syncStatus}</td>
+                </tr>
+            `).join("");
+        }
+
+        function exportCSV() {
+            const localRecords = JSON.parse(localStorage.getItem("polymer_student_results") || "[]");
+            if (localRecords.length === 0) {
+                showToast("Chưa có dữ liệu học sinh để xuất file!", "error");
+                return;
+            }
+
+            let csvContent = "\uFEFFThời gian nộp,Tên đội / Học sinh,Lớp,Điểm số,Số lần chọn sai,Thời gian làm bài\n";
+            localRecords.forEach(r => {
+                csvContent += `"${r.timestamp}","${r.name}","${r.className}","${r.score}","${r.wrongCount}","${r.duration}"\n`;
+            });
+
+            const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.setAttribute("href", url);
+            link.setAttribute("download", "Ket_Qua_Giai_Ma_Polymer_12.csv");
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            showToast("Đã tải xuống bảng điểm (.CSV)!", "success");
+        }
+
+        function resetGame() {
+            closeWinModal();
+            solvedQuestions.clear();
+            selectedAnswers = {};
+            coloredCells = {};
+            wrongCount = 0;
+            renderQuestions();
+            renderPalette();
+            renderGrid();
+            updateProgress();
+            startTimer();
+            showToast("Đã làm mới trò chơi!", "info");
+        }
+
+        // Hiển thị thông báo Toast
+        let toastTimeout;
+        function showToast(msg, type = "info") {
+            const toast = document.getElementById("toast");
+            const content = document.getElementById("toast-content");
+            const icon = document.getElementById("toast-icon");
+            const text = document.getElementById("toast-msg");
+
+            text.textContent = msg;
+            content.className = "px-4 py-3 rounded-xl shadow-xl font-bold text-white flex items-center gap-3 border-2 border-white/20 ";
+
+            if (type === "success") {
+                content.classList.add("bg-emerald-600");
+                icon.textContent = "🎉";
+            } else if (type === "error") {
+                content.classList.add("bg-rose-600");
+                icon.textContent = "⚠️";
+            } else {
+                content.classList.add("bg-sky-600");
+                icon.textContent = "💡";
+            }
+
+            toast.classList.remove("translate-x-full", "opacity-0");
+            toast.classList.add("translate-x-0", "opacity-100");
+
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toast.classList.remove("translate-x-0", "opacity-100");
+                toast.classList.add("translate-x-full", "opacity-0");
+            }, 3200);
+        }
+
+        // Chạy game khi tải trang xong
+        window.onload = initGame;
+    </script>
+</body>
+</html>
